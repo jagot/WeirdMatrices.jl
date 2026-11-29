@@ -1,7 +1,7 @@
 name = "WeirdMatrices"
 uuid = "0ab8aefd-a72a-459c-b9b7-009309dcfd2a"
 authors = ["Stefanos Carlström <stefanos.carlstrom@gmail.com> and contributors"]
-version = "0.1.0"
+version = "0.1.1"
 
 [deps]
 BandedMatrices = "aae01518-5342-5314-be14-df237901396f"

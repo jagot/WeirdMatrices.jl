@@ -66,7 +66,7 @@ end
 
 transpose(S::SkewTridiagonal) = -S
 adjoint(S::SkewTridiagonal{<:Real}) = -S
-adjoint(S::SkewTridiagonal) = Adjoint(-S)
+adjoint(S::SkewTridiagonal) = Adjoint(S)
 Base.copy(S::Adjoint{<:Any,<:SkewTridiagonal}) = SkewTridiagonal(-copy.(adjoint.(S.parent.ev)))
 Base.copy(S::Transpose{<:Any,<:SkewTridiagonal}) = SkewTridiagonal(-copy.(transpose.(S.parent.ev)))
 
@@ -94,12 +94,11 @@ end
 /(A::SkewTridiagonal, B::Number) = SkewTridiagonal(A.ev/B)
 ==(A::SkewTridiagonal, B::SkewTridiagonal) = (A.ev==B.ev)
 
-@inline mul!(A::StridedVecOrMat, B::SkewTridiagonal, C::StridedVecOrMat,
-             alpha::Number, beta::Number) =
-                 _mul!(A, B, C, MulAddMul(alpha, beta))
-
-@inline function _mul!(C::StridedVecOrMat, S::SkewTridiagonal, B::StridedVecOrMat,
-                       _add::MulAddMul)
+# C ← α*S*B + β*C. If β is zero, the previous contents of C are
+# ignored (they may be NaN), in accordance with the conventions of
+# LinearAlgebra.
+function mul!(C::StridedVecOrMat, S::SkewTridiagonal, B::StridedVecOrMat,
+              α::Number, β::Number)
     m, n = size(B, 1), size(B, 2)
     if !(m == size(S, 1) == size(C, 1))
         throw(DimensionMismatch("A has first dimension $(size(S,1)), B has $(size(B,1)), C has $(size(C,1)) but all must match"))
@@ -108,29 +107,28 @@ end
         throw(DimensionMismatch("second dimension of B, $n, doesn't match second dimension of C, $(size(C,2))"))
     end
 
-    if m == 0
-        return C
-    elseif iszero(_add.alpha)
-        return _rmul_or_fill!(C, _add.beta)
+    m == 0 && return C
+    if iszero(α)
+        return iszero(β) ? fill!(C, zero(eltype(C))) : lmul!(β, C)
     end
 
-    β = S.ev
-    @inbounds begin
-        for j = 1:n
-            x₊ = B[1, j]
-            x₀ = zero(x₊)
-            # If m == 1 then β[1] is out of bounds
-            β₀ = m > 1 ? zero(β[1]) : zero(eltype(β))
-            for i = 1:m - 1
-                x₋, x₀, x₊ = x₀, x₊, B[i + 1, j]
-                β₋, β₀ = β₀, β[i]
-                _modify!(_add, β₋*x₋ - β₀*x₊, C, (i, j))
-            end
-            _modify!(_add, β₀*x₀, C, (m, j))
+    update(c, v) = iszero(β) ? α*v : α*v + β*c
+
+    ev = S.ev
+    @inbounds for j = 1:n
+        x₊ = B[1, j]
+        x₀ = zero(x₊)
+        # If m == 1 then ev[1] is out of bounds
+        e₀ = m > 1 ? zero(ev[1]) : zero(eltype(ev))
+        for i = 1:m - 1
+            x₋, x₀, x₊ = x₀, x₊, B[i + 1, j]
+            e₋, e₀ = e₀, ev[i]
+            C[i, j] = update(C[i, j], e₋*x₋ - e₀*x₊)
         end
+        C[m, j] = update(C[m, j], e₀*x₀)
     end
 
-    return C
+    C
 end
 
 ###################

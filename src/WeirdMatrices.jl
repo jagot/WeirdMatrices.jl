@@ -3,7 +3,7 @@ module WeirdMatrices
 using LinearAlgebra
 import LinearAlgebra: Matrix, AbstractMatrix, Array,
     Adjoint, Transpose,
-    transpose, adjoint, diag, mul!, _modify!, MulAddMul
+    transpose, adjoint, diag, mul!
 import Base: size, similar,
     +, -, *, /, ==,
     conj, copy, real, imag,

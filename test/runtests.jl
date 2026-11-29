@@ -143,4 +143,99 @@ using Test
         @test Atwice isa ColumnSparseMatrix
         @test Atwice ≈ MA*2
     end
+
+    @testset "SkewTridiagonal" begin
+        ev = [1.0, -2.0, 3.0, 0.5, 4.0]
+        S = SkewTridiagonal(ev)
+        M = Matrix(S)
+        @test size(S) == (6,6)
+        @test size(S, 1) == size(S, 2) == 6
+        @test size(S, 3) == 1
+        @test bandwidths(S) == (1,1)
+        @test M == [i == j+1 ? ev[j] : (i+1 == j ? -ev[i] : 0.0) for i in 1:6, j in 1:6]
+        @test M' == -M
+        @test S[2,1] == 1.0 && S[1,2] == -1.0 && S[3,3] == 0.0
+        @test_throws BoundsError S[7,1]
+        @test diag(S) == zeros(6)
+        @test diag(S, -1) == ev
+        @test diag(S, 1) == -ev
+        @test diag(S, 2) == zeros(4)
+        @test_throws ArgumentError diag(S, 7)
+
+        @test SkewTridiagonal(M) == S
+        @test_throws ArgumentError SkewTridiagonal(M + I)
+        @test_throws ArgumentError SkewTridiagonal(abs.(M))
+
+        @test Matrix(transpose(S)) == transpose(M)
+        @test Matrix(S') == M'
+        @test Matrix(2S) == 2M
+        @test Matrix(S*2) == 2M
+        @test Matrix(S/2) == M/2
+        @test Matrix(S + S) == 2M
+        @test Matrix(S - 2S) == -M
+        @test Matrix(-S) == -M
+
+        Sc = SkewTridiagonal(ComplexF64.(ev) .* (1 + 2im))
+        Mc = Matrix(Sc)
+        @test Matrix(Sc') == Mc'
+        @test copy(Sc') isa SkewTridiagonal
+        @test Matrix(copy(Sc')) == Mc'
+        @test Matrix(copy(transpose(Sc))) == transpose(Mc)
+        @test Sc'*ones(6) ≈ Mc'*ones(6)
+        # A purely imaginary skew-symmetric matrix is Hermitian
+        Sh = SkewTridiagonal(im*ev)
+        @test Matrix(copy(Sh')) == Matrix(Sh)
+
+        @testset "Multiplication, $(T)" for T in (Float64, ComplexF64)
+            x = randn(T, 6)
+            X = randn(T, 6, 3)
+            y = randn(T, 6)
+            Y = randn(T, 6, 3)
+            @test S*x ≈ M*x
+            @test S*X ≈ M*X
+            @test mul!(similar(x), S, x) ≈ M*x
+            @test mul!(copy(y), S, x, 2.0, 3.0) ≈ 2M*x + 3y
+            @test mul!(copy(Y), S, X, 2.0, -1.0) ≈ 2M*X - Y
+            # β = 0: previous contents (here NaN) must be ignored
+            @test mul!(fill(T(NaN), 6), S, x, 1.0, 0.0) ≈ M*x
+            # α = 0: only scale the output
+            @test mul!(copy(y), S, x, 0.0, 2.0) ≈ 2y
+            @test mul!(fill(T(NaN), 6), S, x, 0.0, 0.0) == zeros(T, 6)
+            @test_throws DimensionMismatch mul!(zeros(T, 5), S, x)
+            @test_throws DimensionMismatch mul!(zeros(T, 6, 2), S, X)
+        end
+
+        # Degenerate sizes
+        S1 = SkewTridiagonal(Float64[])
+        @test size(S1) == (1,1)
+        @test S1*[2.0] == [0.0]
+    end
+
+    @testset "BlockSparseDiagonal" begin
+        d = Diagonal(randn(7))
+        b1 = randn(2,2)
+        b2 = randn(3,3)
+        B = BlockSparseDiagonal(d, [b1, b2], [1, 4])
+        M = Matrix(d)
+        M[1:2,1:2] += b1
+        M[4:6,4:6] += b2
+        @test size(B) == (7,7)
+        @test Matrix(B) ≈ M
+        @test B[1,2] == b1[1,2]
+        @test B[3,3] == d[3,3]
+        @test B[3,4] == 0
+        @test B[5,5] ≈ d[5,5] + b2[2,2]
+
+        @test Matrix(2B) ≈ 2M
+        @test Matrix(B*2) ≈ 2M
+        @test Matrix(B/2) ≈ M/2
+
+        x = randn(7)
+        X = randn(7, 3)
+        @test mul!(similar(x), B, x) ≈ M*x
+        @test mul!(similar(X), B, X) ≈ M*X
+        @test mul!(copy(x), B, x, 2.0, 0.5) ≈ 2M*x + 0.5x
+        @test mul!(copy(X), B, X, 2.0, 0.5) ≈ 2M*X + 0.5X
+        @test mul!(fill(NaN, 7), B, x, 1.0, 0.0) ≈ M*x
+    end
 end
